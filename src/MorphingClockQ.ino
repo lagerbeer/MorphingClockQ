@@ -193,6 +193,7 @@ this remix by timz3818 adds am/pm, working night mode (change brightness and col
 #include <LittleFS.h>
 #include <PubSubClient.h>
 #include <math.h>
+#include <ctype.h>
 
 #include <ESPAsyncWebServer.h>
 
@@ -378,6 +379,7 @@ const unsigned long mqttPublishInterval = 60000;    //periodic state publish, be
 #define LABELLEN 9
 char temp_topic[NTEMPFEEDS][TOPICLEN];
 char temp_label[NTEMPFEEDS][LABELLEN];
+char temp_unit[NTEMPFEEDS];   //'F' or 'C' - what unit this feed's own values are already in
 float temp_feed_value[NTEMPFEEDS];
 bool temp_feed_has_value[NTEMPFEEDS];
 unsigned long temp_feed_last_update[NTEMPFEEDS];
@@ -388,7 +390,7 @@ enum ScreenMode { SCREEN_CLOCK, SCREEN_TEMPS };
 ScreenMode screenMode = SCREEN_CLOCK;
 unsigned long screenModeSince = 0;
 const unsigned long tempsScreenInterval = 60000;  //show temps every 60s of clock time...
-const unsigned long tempsScreenDuration = 8000;   //...for 8s
+const unsigned long tempsScreenDuration = 15000;  //...for 15s
 
 int tempM = -10000;
 int humiM = -10000;
@@ -639,8 +641,9 @@ static const char temps_html[] PROGMEM = "<!DOCTYPE html><html lang='en'><head>"
 ".row{margin-bottom:14px}"
 ".row:last-child{margin-bottom:0}"
 "label{display:block;font-size:.82rem;color:var(--muted);margin-bottom:4px}"
-"input{width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:.95rem;font-family:inherit}"
-"input:focus{outline:2px solid var(--accent);outline-offset:1px}"
+"input,select{width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:.95rem;font-family:inherit}"
+"input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}"
+".grid2{display:grid;grid-template-columns:2fr 1fr;gap:12px}"
 ".hint{font-size:.75rem;color:var(--muted);margin-top:3px}"
 ".actions{max-width:520px;margin:20px auto 0;text-align:center}"
 "button{background:var(--accent);color:var(--accent-text);border:0;padding:12px 32px;border-radius:8px;font-size:1rem;font-weight:600;cursor:pointer}"
@@ -659,22 +662,34 @@ static const char temps_html[] PROGMEM = "<!DOCTYPE html><html lang='en'><head>"
 
 "<fieldset><legend>Feed 1</legend>"
 "<div class='row'><label for='topic0'>MQTT Topic</label><input id='topic0' type='text' name='topic0' value='~TOPIC0~' maxlength='63' placeholder='home/livingroom/temperature'></div>"
+"<div class='grid2'>"
 "<div class='row'><label for='label0'>Label</label><input id='label0' type='text' name='label0' value='~LABEL0~' maxlength='8' placeholder='LIVING'></div>"
+"<div class='row'><label for='unit0'>Reported as</label><select id='unit0' name='unit0'><option value='F'>&deg;F</option><option value='C'>&deg;C</option></select></div>"
+"</div>"
 "</fieldset>"
 
 "<fieldset><legend>Feed 2</legend>"
 "<div class='row'><label for='topic1'>MQTT Topic</label><input id='topic1' type='text' name='topic1' value='~TOPIC1~' maxlength='63' placeholder='home/bedroom/temperature'></div>"
+"<div class='grid2'>"
 "<div class='row'><label for='label1'>Label</label><input id='label1' type='text' name='label1' value='~LABEL1~' maxlength='8' placeholder='BEDROOM'></div>"
+"<div class='row'><label for='unit1'>Reported as</label><select id='unit1' name='unit1'><option value='F'>&deg;F</option><option value='C'>&deg;C</option></select></div>"
+"</div>"
 "</fieldset>"
 
 "<fieldset><legend>Feed 3</legend>"
 "<div class='row'><label for='topic2'>MQTT Topic</label><input id='topic2' type='text' name='topic2' value='~TOPIC2~' maxlength='63' placeholder='home/garage/temperature'></div>"
+"<div class='grid2'>"
 "<div class='row'><label for='label2'>Label</label><input id='label2' type='text' name='label2' value='~LABEL2~' maxlength='8' placeholder='GARAGE'></div>"
+"<div class='row'><label for='unit2'>Reported as</label><select id='unit2' name='unit2'><option value='F'>&deg;F</option><option value='C'>&deg;C</option></select></div>"
+"</div>"
 "</fieldset>"
 
 "<fieldset><legend>Feed 4</legend>"
 "<div class='row'><label for='topic3'>MQTT Topic</label><input id='topic3' type='text' name='topic3' value='~TOPIC3~' maxlength='63' placeholder='home/outdoor/temperature'></div>"
+"<div class='grid2'>"
 "<div class='row'><label for='label3'>Label</label><input id='label3' type='text' name='label3' value='~LABEL3~' maxlength='8' placeholder='OUTSIDE'></div>"
+"<div class='row'><label for='unit3'>Reported as</label><select id='unit3' name='unit3'><option value='F'>&deg;F</option><option value='C'>&deg;C</option></select></div>"
+"</div>"
 "</fieldset>"
 
 "</form>"
@@ -682,6 +697,10 @@ static const char temps_html[] PROGMEM = "<!DOCTYPE html><html lang='en'><head>"
 "<div id='toast'></div>"
 
 "<script>"
+"document.getElementById('unit0').value='~UNIT0~';"
+"document.getElementById('unit1').value='~UNIT1~';"
+"document.getElementById('unit2').value='~UNIT2~';"
+"document.getElementById('unit3').value='~UNIT3~';"
 "function showToast(msg,kind){var t=document.getElementById('toast');t.textContent=msg;t.className='show '+kind;}"
 "document.getElementById('tempsForm').addEventListener('submit',function(e){"
 "e.preventDefault();"
@@ -892,6 +911,7 @@ String temps_html_processor(const String& var) {
   for (int i = 0; i < NTEMPFEEDS; i++) {
     if (var == "TOPIC" + String(i)) return String(temp_topic[i]);
     if (var == "LABEL" + String(i)) return String(temp_label[i]);
+    if (var == "UNIT" + String(i)) return String(temp_unit[i]);
   }
   return String();
 }
@@ -917,8 +937,14 @@ void handleSaveTemps(AsyncWebServerRequest *request) {
         strncpy(temp_topic[f], pval.c_str(), TOPICLEN - 1);
         temp_topic[f][TOPICLEN - 1] = 0;
       } else if (pname == "label" + String(f)) {
+        // The onboard tiny font only reliably covers space..'Z' (see
+        // TinyFont.cpp) - several lowercase letters are undefined/blank.
+        // Uppercase here, same as military/date_fmt/u_metric/w_animation.
+        pval.toUpperCase();
         strncpy(temp_label[f], pval.c_str(), LABELLEN - 1);
         temp_label[f][LABELLEN - 1] = 0;
+      } else if (pname == "unit" + String(f)) {
+        temp_unit[f] = (pval == "C") ? 'C' : 'F';
       }
     }
   }
@@ -1244,9 +1270,11 @@ int vars_remove() {
 //MQTT temperature feeds: topic+label pairs, stored separately from the main
 //config so this optional feature doesn't touch the NVARS/LVARS format above.
 void tempfeeds_load() {
+  char defaultUnit = (String(c_vars[EV_METRIC]) == "Y") ? 'C' : 'F';
   for (int i = 0; i < NTEMPFEEDS; i++) {
     temp_topic[i][0] = 0;
     temp_label[i][0] = 0;
+    temp_unit[i] = defaultUnit;
   }
   File f = LittleFS.open("/mtemps.cfg", "r");
   if (!f) return;
@@ -1263,10 +1291,14 @@ void tempfeeds_load() {
     if (i >= NTEMPFEEDS) break;
     const char* t = o["topic"] | "";
     const char* l = o["label"] | "";
+    const char* u = o["unit"] | "";
     strncpy(temp_topic[i], t, TOPICLEN - 1);
     temp_topic[i][TOPICLEN - 1] = 0;
     strncpy(temp_label[i], l, LABELLEN - 1);
     temp_label[i][LABELLEN - 1] = 0;
+    // Normalizes labels saved before this was fixed to uppercase on save.
+    for (char *p = temp_label[i]; *p; p++) *p = toupper((unsigned char)*p);
+    temp_unit[i] = (u[0] == 'C' || u[0] == 'F') ? u[0] : defaultUnit;
     i++;
   }
 }
@@ -1278,6 +1310,7 @@ void tempfeeds_save() {
     JsonObject o = arr.add<JsonObject>();
     o["topic"] = temp_topic[i];
     o["label"] = temp_label[i];
+    o["unit"] = String(temp_unit[i]);
   }
   File f = LittleFS.open("/mtemps.cfg", "w");
   if (!f) {
@@ -2414,7 +2447,6 @@ void draw_weather() {
 // MQTT temperature feeds screen - 2x2 grid, one cell per configured feed.
 // Called on a timer from loop() while it takes over the whole display.
 void draw_temp_feeds() {
-  char unit = (String(c_vars[EV_METRIC]) == "Y") ? 'C' : 'F';
   const int cellW = 32, cellH = 16;
 
   for (int i = 0; i < NTEMPFEEDS; i++) {
@@ -2432,7 +2464,7 @@ void draw_temp_feeds() {
       vstr = "--";
       vcolor = cc_bgry;
     } else {
-      vstr = String((int)round(temp_feed_value[i])) + String(unit);
+      vstr = String((int)round(temp_feed_value[i])) + String(temp_unit[i]);
       vcolor = stale ? cc_borg : cc_bwht;
     }
     TFDrawTextScaled(&display, vstr, xo, yo + 6, vcolor, 2);
