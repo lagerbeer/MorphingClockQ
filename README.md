@@ -120,3 +120,7 @@ Home Assistant and most MQTT temperature sensors) - configure these on the
 This version of Hari's Morphing Clock builds on several remix versions,
 including timz3818's. Thanks to everyone who's contributed enhancements
 along the way.
+
+## License
+
+The changes and additions in this repository are MIT licensed. Hari Wiguna's original Morphing Clock code, and code from earlier remixes, was published without a license and remains its authors'. See [LICENSE](LICENSE) for details.
